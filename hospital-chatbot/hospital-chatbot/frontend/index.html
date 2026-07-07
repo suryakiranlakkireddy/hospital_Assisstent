@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Hospital AI Chatbot</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+  body {
+    background: linear-gradient(135deg, #e0f7fa, #e8eaf6);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+  }
+  .chat-container {
+    width: 420px;
+    height: 640px;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .chat-header {
+    background: #00897b;
+    color: white;
+    padding: 18px;
+    text-align: center;
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .chat-header span { display: block; font-size: 12px; font-weight: 400; opacity: 0.85; margin-top: 2px;}
+  .chat-messages {
+    flex: 1;
+    padding: 16px;
+    overflow-y: auto;
+    background: #f5f7fa;
+  }
+  .msg {
+    max-width: 85%;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: pre-line;
+  }
+  .bot {
+    background: #ffffff;
+    border: 1px solid #e0e0e0;
+    border-bottom-left-radius: 4px;
+  }
+  .user {
+    background: #00897b;
+    color: white;
+    margin-left: auto;
+    border-bottom-right-radius: 4px;
+  }
+  .doctor-card {
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 10px;
+    padding: 12px;
+    margin: 8px 0;
+    font-size: 13px;
+  }
+  .doctor-card .doc-name { font-weight: 600; color: #00897b; font-size: 14px; }
+  .available { color: #2e7d32; font-weight: 600; }
+  .not-available { color: #c62828; font-weight: 600; }
+  .chat-input {
+    display: flex;
+    padding: 12px;
+    border-top: 1px solid #e0e0e0;
+    background: white;
+  }
+  .chat-input input {
+    flex: 1;
+    border: 1px solid #ccc;
+    border-radius: 20px;
+    padding: 10px 16px;
+    outline: none;
+    font-size: 14px;
+  }
+  .chat-input button {
+    background: #00897b;
+    color: white;
+    border: none;
+    border-radius: 20px;
+    padding: 10px 18px;
+    margin-left: 8px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .chat-input button:hover { background: #00695c; }
+  .typing { font-style: italic; color: #888; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<div class="chat-container">
+  <div class="chat-header">
+    🏥 Hospital AI Assistant
+    <span>Tell me your symptoms, I'll suggest a doctor</span>
+  </div>
+
+  <div class="chat-messages" id="chatMessages">
+    <div class="msg bot">Hi! I'm your Hospital Assistant 👋<br>Tell me your symptoms (e.g. "I have skin rashes") and I'll suggest the right doctor and check their availability.</div>
+  </div>
+
+  <div class="chat-input">
+    <input type="text" id="userInput" placeholder="Type your symptoms..." onkeypress="if(event.key==='Enter') sendMessage()">
+    <button onclick="sendMessage()">Send</button>
+  </div>
+</div>
+
+<script>
+const API_URL = "http://localhost:8080/api/chat/symptoms";
+const chatMessages = document.getElementById("chatMessages");
+const userInput = document.getElementById("userInput");
+
+function addMessage(html, sender) {
+  const div = document.createElement("div");
+  div.className = "msg " + sender;
+  div.innerHTML = html;
+  chatMessages.appendChild(div);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+async function sendMessage() {
+  const text = userInput.value.trim();
+  if (!text) return;
+
+  addMessage(text, "user");
+  userInput.value = "";
+
+  const typingDiv = document.createElement("div");
+  typingDiv.className = "msg bot typing";
+  typingDiv.id = "typingMsg";
+  typingDiv.innerText = "Doctor ni check chestunnam...";
+  chatMessages.appendChild(typingDiv);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symptoms: text })
+    });
+    const data = await res.json();
+
+    document.getElementById("typingMsg")?.remove();
+
+    if (!data.doctors) {
+      addMessage(data.message || "Sorry, couldn't find a match.", "bot");
+      return;
+    }
+
+    let html = `Based on your symptoms, you should see a <b>${data.specialization}</b>.<br><span style="font-size:12px;color:#666">${data.reason || ""}</span>`;
+    addMessage(html, "bot");
+
+    let cardsHtml = "";
+    data.doctors.forEach(doc => {
+      const statusClass = doc.availableToday ? "available" : "not-available";
+      const statusText = doc.availableToday
+        ? `✅ Available Today (${data.today}) — ${doc.todayTiming}`
+        : `❌ Not available today (${data.today})`;
+
+      let scheduleHtml = doc.allSchedules.map(s => `${s.day}: ${s.start} - ${s.end}`).join("<br>");
+
+      cardsHtml += `
+        <div class="doctor-card">
+          <div class="doc-name">${doc.name}</div>
+          <div>${doc.specialization} | 📞 ${doc.phone}</div>
+          <div class="${statusClass}">${statusText}</div>
+          <div style="margin-top:6px;color:#555"><b>Full Schedule:</b><br>${scheduleHtml}</div>
+        </div>`;
+    });
+
+    addMessage(cardsHtml, "bot");
+
+  } catch (err) {
+    document.getElementById("typingMsg")?.remove();
+    addMessage("⚠️ Error connecting to server. Make sure Spring Boot is running on port 8080.", "bot");
+    console.error(err);
+  }
+}
+</script>
+
+</body>
+</html>
